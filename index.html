@@ -421,7 +421,7 @@ window.LEAGUE_DATA_URL = window.LEAGUE_DATA_URL || 'league.json';
   <section class="rl-sec" id="riders">
     <h2>Every rider</h2>
     <p class="rl-note">Level, badges, the tours you know best and what's needed for the next level. Tap a badge or tour to see what it's for.</p>
-    <input class="rl-search" id="rl-search" type="search" placeholder="Search a name" aria-label="Search riders">
+    <input class="rl-search" id="rl-search" type="search" placeholder="Search a rider code" aria-label="Search riders">
     <div class="rl-card rl-scroll">
       <table id="all" data-source="league" data-row-key="key">
         <thead><tr><th data-field="rider">Rider</th><th data-field="level">Level</th><th class="hide-sm" data-field="pathway">Main division</th><th class="n" data-field="tours">Tours</th><th class="n hide-sm" data-field="days">Days</th><th class="n" data-field="rating_all">Rating</th><th data-field="badge_codes">Badges</th><th data-field="mastery">Tour mastery</th><th data-field="next_goal">Next level needs</th></tr></thead>
@@ -539,9 +539,9 @@ dash.calc('league_levels', {
 dash.calc('league_summary', {
   inputs: ['league'],
   title: 'Division leaders',
-  description: 'The rider with the most points in each division over the last 28 days (3+ shifts in that division), and the number of active riders.',
+  description: 'The rider ranked #1 in each division on the PORT scorecard (D2D score, last 30 days; OOH parcels per hour, last complete month), falling back to points, and the number of active riders.',
   fn: (league) => ['D2D', 'OOH'].map((division) => {
-    const top = league.filter((r) => r.division === division && Number(r.d_shifts_28d) >= 3).sort((a, b) => Number(b.d_points_28d) - Number(a.d_points_28d))[0];
+    const top = league.filter((r) => r.division === division && (r.port_rank != null || Number(r.d_shifts_28d) >= 3)).sort((a, b) => (a.port_rank ?? 1e9) - (b.port_rank ?? 1e9) || Number(b.d_points_28d) - Number(a.d_points_28d))[0];
     return { division, leader: top ? top.rider : '', points: top ? Number(top.d_points_28d) : 0, riders: league.filter((r) => truthy(r.primary)).length };
   }),
 });
@@ -551,10 +551,16 @@ const fmtPct = d3.format('.1%');
 const fmtK = (n) => n >= 1000 ? `${d3.format('~g')(n / 1000)}k` : String(n);
 const hhmm = (m) => m == null ? '' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.round(m % 60)).padStart(2, '0')}`;
 let div = 'D2D';
-let board = 'points';
+let board = 'port';
 const min3 = (r) => r.d_shifts_28d >= 3;
+const onPort = (r) => r.port_rank != null;
+const ranked = (r) => onPort(r) || min3(r);
+const anyPort = () => rows().some(onPort);
+const portKeep = (r) => (anyPort() ? onPort(r) : min3(r));
+const portSort = (a, b) => (a.port_rank ?? 1e9) - (b.port_rank ?? 1e9) || b.d_points_28d - a.d_points_28d;
 const BOARDS = {
   D2D: {
+    port: { tab: 'PORT ranking', label: 'Score', field: 'port_score', show: (r) => (onPort(r) ? `${r.port_score} · Tier ${r.port_tier}` : fmtInt(r.d_points_28d)), keep: portKeep, sort: portSort, note: 'Same order as the PORT D2D SLA leaderboard: one score from delivery success, EDW, photos, queries and no-shows. Last 30 days, riders with 3+ active days.' },
     points: { tab: 'Points', label: 'Points', field: 'd_points_28d', show: (r) => fmtInt(r.d_points_28d), keep: min3, sort: (a, b) => b.d_points_28d - a.d_points_28d, note: 'Doorstep points: parcels + perfect shifts + leaving before 11:30 + training shifts + early check-ins. Riders with 3+ doorstep shifts in the last 28 days.' },
     parcels: { tab: 'Parcels', label: 'Parcels', field: 'd_delivered_28d', show: (r) => fmtInt(r.d_delivered_28d), keep: min3, sort: (a, b) => b.d_delivered_28d - a.d_delivered_28d, note: 'Doorstep parcels delivered. Riders with 3+ doorstep shifts.' },
     edw: { tab: 'On-time window (EDW)', label: 'EDW', field: 'd_edw_28d', show: (r) => fmtPct(r.d_edw_28d), keep: (r) => min3(r) && r.d_edw_28d != null, sort: (a, b) => b.d_edw_28d - a.d_edw_28d, note: 'Share of parcels delivered in the promised window (InPost scorecard). Riders with 3+ doorstep shifts.' },
@@ -565,6 +571,7 @@ const BOARDS = {
     early: { tab: 'Early bird', label: 'Avg check-in', field: 'd_checkin_min_28d', show: (r) => hhmm(r.d_checkin_min_28d), keep: (r) => r.d_checkins_28d >= 3 && r.d_checkin_min_28d != null, sort: (a, b) => a.d_checkin_min_28d - b.d_checkin_min_28d, note: 'Average hub check-in on doorstep shifts, riders with 3+ recorded check-ins.' },
   },
   OOH: {
+    port: { tab: 'PORT ranking', label: 'PPRH', field: 'port_pprh', show: (r) => (onPort(r) ? String(r.port_pprh) : fmtInt(r.d_points_28d)), keep: portKeep, sort: portSort, note: 'Same order as the PORT OOH courier page: parcels processed per route hour, last complete month (November 2026).' },
     points: { tab: 'Points', label: 'Points', field: 'd_points_28d', show: (r) => fmtInt(r.d_points_28d), keep: min3, sort: (a, b) => b.d_points_28d - a.d_points_28d, note: 'Lockers points: parcels + perfect shifts + leaving before 11:30 + training shifts + early check-ins. Riders with 3+ lockers shifts in the last 28 days.' },
     parcels: { tab: 'Parcels', label: 'Parcels', field: 'd_delivered_28d', show: (r) => fmtInt(r.d_delivered_28d), keep: min3, sort: (a, b) => b.d_delivered_28d - a.d_delivered_28d, note: 'Parcels delivered to lockers. Riders with 3+ lockers shifts.' },
     success: { tab: 'Delivery success', label: 'Success', field: 'd_success_28d', show: (r) => fmtPct(r.d_success_28d), keep: (r) => min3(r) && r.d_success_28d != null, sort: (a, b) => b.d_success_28d - a.d_success_28d, note: 'Delivered ÷ taken out on lockers tours. Riders with 3+ lockers shifts.' },
@@ -701,7 +708,7 @@ function drawTabs() {
 document.querySelectorAll('.rl-div button').forEach((b) => b.addEventListener('click', () => {
   div = b.dataset.div;
   document.querySelectorAll('.rl-div button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.div === div)));
-  if (!BOARDS[div][board]) board = 'points';
+  if (!BOARDS[div][board]) board = 'port';
   document.getElementById('podium-h').textContent = `Top of the ${DIV[div]} division · last 28 days`;
   document.getElementById('boards-h').textContent = `${DIV[div]} leaderboards · last 28 days`;
   drawTabs(); drawPodium(); drawHomeBoard(); drawBoard();
@@ -751,14 +758,14 @@ function drawDiamond() {
 function drawPodium() {
   const box = document.getElementById('podium');
   const d = dash.data('league'); if (d.status !== 'ok') { fail(box, d.status); return; }
-  const top = rows().filter((r) => r.division === div && min3(r)).sort((a, b) => b.d_points_28d - a.d_points_28d).slice(0, 3);
+  const top = rows().filter((r) => r.division === div && ranked(r)).sort(portSort).slice(0, 3);
   if (!top.length) { box.replaceChildren(el('div', 'rl-note', 'No riders with 3+ shifts in this division yet.')); return; }
   const metal = ['gold', 'silver', 'bronze'];
   box.replaceChildren(...top.map((r, i) => {
     const c = el('div', `rl-step mat mat-${metal[i]}`);
     const w = `key=${encodeURIComponent(r.key)}`;
     const n = el('div', 'rl-name', r.rider); n.dataset.source = 'league'; n.dataset.field = 'rider'; n.dataset.where = w;
-    const pts = el('div', 'rl-pts'); const v = el('span', null, fmtInt(r.d_points_28d)); v.dataset.source = 'league'; v.dataset.field = 'd_points_28d'; v.dataset.where = w; pts.append(v, document.createTextNode(' points'));
+    const pf = onPort(r) ? (div === 'D2D' ? 'port_score' : 'port_pprh') : 'd_points_28d'; const pts = el('div', 'rl-pts'); const v = el('span', null, pf === 'd_points_28d' ? fmtInt(r.d_points_28d) : String(r[pf])); v.dataset.source = 'league'; v.dataset.field = pf; v.dataset.where = w; pts.append(v, document.createTextNode(pf === 'port_score' ? ' PORT score' : pf === 'port_pprh' ? ' parcels/hour' : ' points'));
     const q = div === 'D2D' ? (r.d_edw_28d != null ? ` · ${fmtPct(r.d_edw_28d)} EDW` : '') : (r.d_success_28d != null ? ` · ${fmtPct(r.d_success_28d)} delivered` : '');
     c.append(el('div', 'rl-place', ['1st · Gold', '2nd · Silver', '3rd · Bronze'][i]), n, pts, el('div', 'sub', `${r.level} · ${fmtInt(r.d_delivered_28d)} parcels in ${r.d_shifts_28d} shifts${q}`));
     return c;
@@ -950,16 +957,16 @@ document.querySelectorAll('.rl-nav [role=tab]').forEach((b) => {
     showTab(t, true); document.getElementById(`tab-${t}`).focus();
   });
 });
-document.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => { showTab(b.dataset.goto, true); board = 'points'; drawTabs(); drawBoard(); }));
+document.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => { showTab(b.dataset.goto, true); board = 'port'; drawTabs(); drawBoard(); }));
 function drawHomeBoard() {
   const box = document.getElementById('home-board'); if (!box) return;
   const d = dash.data('league'); if (d.status !== 'ok') { fail(box, d.status); return; }
-  const list = rows().filter((r) => r.division === div && min3(r)).sort((a, b) => b.d_points_28d - a.d_points_28d).slice(3, 10);
+  const list = rows().filter((r) => r.division === div && ranked(r)).sort(portSort).slice(3, 10);
   document.getElementById('home-board-h').textContent = `${DIV[div]} · places 4 to 10`;
   if (!list.length) { box.replaceChildren(el('div', 'rl-note', 'Only the podium has 3+ shifts so far.')); return; }
   box.replaceChildren(...list.map((r, i) => {
     const row = el('div', 'hl'); const lv = el('span'); lvl(lv, r.level);
-    row.append(el('span', 'rk', String(i + 4)), el('span', null, r.rider), lv, el('span', 'pt', fmtInt(r.d_points_28d)));
+    row.append(el('span', 'rk', String(i + 4)), el('span', null, r.rider), lv, el('span', 'pt', onPort(r) ? String(div === 'D2D' ? r.port_score : r.port_pprh) : fmtInt(r.d_points_28d)));
     return row;
   }));
 }
