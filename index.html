@@ -73,7 +73,7 @@ window.LEAGUE_DATA_URL = window.LEAGUE_DATA_URL || 'league.json';
     el.classList.toggle('stale', hrs > 36);
   }
   /* App updates: if a newer version of this page is online, reload into it (no reinstall needed). */
-  window.APP_VERSION = '2026-10-18g';
+  window.APP_VERSION = '2026-12-30a';
   let checking = false;
   async function checkUpdate() {
     if (checking) return; checking = true;
@@ -460,7 +460,7 @@ window.LEAGUE_DATA_URL = window.LEAGUE_DATA_URL || 'league.json';
 
   <section class="rl-sec" id="sidequests-sec">
     <h2>Side quests · Lockers (OOH)</h2>
-    <p class="rl-note">Lockers tours are a different job, so they aren't given dungeon levels. Last 8 weeks.</p>
+    <p class="rl-note">Lockers tours are a different job, so they aren't given dungeon levels. Last 8 weeks. The usual pace (parcels delivered and collected per route hour) is what a lockers shift is measured against for its pace points.</p>
     <div class="rl-side" id="sidequests" data-source="league"></div>
   </section>
 
@@ -472,8 +472,10 @@ window.LEAGUE_DATA_URL = window.LEAGUE_DATA_URL || 'league.json';
       <h2>How to climb</h2>
       <div class="rl-rules">
         <table class="rl-pts-table"><tbody>
-          <tr><td>Each parcel delivered</td><td class="n">+1</td></tr>
-          <tr><td>Perfect shift</td><td class="n">+30</td></tr>
+          <tr><td>Doorstep: each parcel delivered</td><td class="n">+1</td></tr>
+          <tr><td>Doorstep: perfect shift</td><td class="n">+30</td></tr>
+          <tr><td>Lockers: finish your route</td><td class="n">+50</td></tr>
+          <tr><td>Lockers: match your route's usual pace (within 20% of it: +15)</td><td class="n">+30</td></tr>
           <tr><td>Leave the hub before 11:30</td><td class="n">+20</td></tr>
           <tr><td>Lead a training shift (a new rider shadows you)</td><td class="n">+15</td></tr>
           <tr><td>Check in at the hub by 09:30</td><td class="n">+10</td></tr>
@@ -481,6 +483,7 @@ window.LEAGUE_DATA_URL = window.LEAGUE_DATA_URL || 'league.json';
         </tbody></table>
         <ul>
           <li><b>Perfect shift:</b> a solo shift with 50+ parcels taken out, or a lead (training) shift with 40+, and 98%+ delivered. On doorstep shifts you also need 95%+ inside InPost's delivery window (EDW). Shifts still waiting for their scores don't count yet, and don't break a streak.</li>
+          <li><b>Lockers:</b> every route scores the same. Pace is the parcels you deliver and collect per route hour, against that route's usual pace over the last 8 weeks (it's on the Dungeons tab). It follows InPost's route data, so it lands a few days after the shift. You only lose the 50 if more than 5% of your parcels are left because time ran out; a full or faulty locker never counts against you.</li>
           <li><b>Tour Dungeons:</b> harder tours (Level 2 to Boss Tour) will earn bonus points for beating the tour's average, starting with a 2-week preview. See the Dungeons tab.</li>
           <li><b>Diamond Deliverer:</b> #1 in your division 3 weeks in a row (Monday to Sunday points, at least 2 shifts that week), or 10 perfect shifts in a row.</li>
         </ul>
@@ -539,9 +542,7 @@ dash.calc('league_levels', {
 dash.calc('league_summary', {
   inputs: ['league'],
   title: 'Division leaders',
-  description: 'The rider ranked #1 in each division on the PORT scorecard (D2D score, last 30 days; OOH parcels per hour, last complete month), falling back to points, and the number of active riders.',
-  fn: (league) => ['D2D', 'OOH'].map((division) => {
-    const top = league.filter((r) => r.division === division && (r.port_rank != null || Number(r.d_shifts_28d) >= 3)).sort((a, b) => (a.port_rank ?? 1e9) - (b.port_rank ?? 1e9) || Number(b.d_points_28d) - Number(a.d_points_28d))[0];
+  description: 'The rider ranked #1 in each division, and the number of active riders. Doorstep follows the PORT D2D scorecard (score, last 30 days), falling back to points. Lockers is ranked on its own points over the last 28 days.', fn: (league) => ['D2D', 'OOH'].map((division) => { const onP = (r) => division === 'D2D' && r.port_rank != null; const top = league.filter((r) => r.division === division && (onP(r) || Number(r.d_shifts_28d) >= 3)).sort((a, b) => (onP(a) ? a.port_rank : 1e9) - (onP(b) ? b.port_rank : 1e9) || Number(b.d_points_28d) - Number(a.d_points_28d))[0];
     return { division, leader: top ? top.rider : '', points: top ? Number(top.d_points_28d) : 0, riders: league.filter((r) => truthy(r.primary)).length };
   }),
 });
@@ -553,11 +554,11 @@ const hhmm = (m) => m == null ? '' : `${String(Math.floor(m / 60)).padStart(2, '
 let div = 'D2D';
 let board = 'port';
 const min3 = (r) => r.d_shifts_28d >= 3;
-const onPort = (r) => r.port_rank != null;
+const onPort = (r) => r.division === 'D2D' && r.port_rank != null; /* Lockers are ranked on their own points, not a scorecard (30 Dec 2026) */
 const ranked = (r) => onPort(r) || min3(r);
 const anyPort = () => rows().some(onPort);
 const portKeep = (r) => (anyPort() ? onPort(r) : min3(r));
-const portSort = (a, b) => (a.port_rank ?? 1e9) - (b.port_rank ?? 1e9) || b.d_points_28d - a.d_points_28d;
+const portSort = (a, b) => (onPort(a) ? a.port_rank : 1e9) - (onPort(b) ? b.port_rank : 1e9) || b.d_points_28d - a.d_points_28d; const handled = (r) => (r.d_handled_28d != null ? +r.d_handled_28d || 0 : r.d_delivered_28d); const lockersNote = () => { const d = dash.data('league'); const t = d.status === 'ok' ? d.data.find((r) => r.kind === 'tour' && r.routes_to) : null; const upTo = t ? ` (in so far up to ${new Date(`${t.routes_to}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })})` : ''; return `Lockers points are the same on every route: 50 for finishing it, plus 30 for matching that route's usual pace or 15 for coming within 20% of it (deliveries and collections both count), plus the bonuses for an early check-in, leaving before 11:30 and training shifts. Pace points follow InPost's route data${upTo}. Riders with 3+ lockers shifts in the last 28 days.`; };
 const BOARDS = {
   D2D: {
     port: { tab: 'PORT ranking', label: 'Score', field: 'port_score', show: (r) => (onPort(r) ? `${r.port_score} · Tier ${r.port_tier}` : fmtInt(r.d_points_28d)), keep: portKeep, sort: portSort, note: 'Same order as the PORT D2D SLA leaderboard: one score from delivery success, EDW, photos, queries and no-shows. Last 30 days, riders with 3+ active days.' },
@@ -570,12 +571,7 @@ const BOARDS = {
     train: { tab: 'Trainers', label: 'All time', field: 'd_leads_all', show: (r) => String(r.d_leads_all ?? r.leads_all ?? 0), keep: (r) => (r.d_leads_all ?? 0) > 0, sort: (a, b) => (b.d_leads_all ?? 0) - (a.d_leads_all ?? 0) || b.d_points_28d - a.d_points_28d, note: 'Doorstep training shifts since July, where the rider took a new rider out with them. Counts once you have 10+ PORT tours. Each one is still +15 points in the 28-day table.' },
     early: { tab: 'Early bird', label: 'Avg check-in', field: 'd_checkin_min_28d', show: (r) => hhmm(r.d_checkin_min_28d), keep: (r) => r.d_checkins_28d >= 3 && r.d_checkin_min_28d != null, sort: (a, b) => a.d_checkin_min_28d - b.d_checkin_min_28d, note: 'Average hub check-in on doorstep shifts, riders with 3+ recorded check-ins.' },
   },
-  OOH: {
-    port: { tab: 'PORT ranking', label: 'PPRH', field: 'port_pprh', show: (r) => (onPort(r) ? String(r.port_pprh) : fmtInt(r.d_points_28d)), keep: portKeep, sort: portSort, note: 'Same order as the PORT OOH courier page: parcels processed per route hour, last complete month (November 2026).' },
-    points: { tab: 'Points', label: 'Points', field: 'd_points_28d', show: (r) => fmtInt(r.d_points_28d), keep: min3, sort: (a, b) => b.d_points_28d - a.d_points_28d, note: 'Lockers points: parcels + perfect shifts + leaving before 11:30 + training shifts + early check-ins. Riders with 3+ lockers shifts in the last 28 days.' },
-    parcels: { tab: 'Parcels', label: 'Parcels', field: 'd_delivered_28d', show: (r) => fmtInt(r.d_delivered_28d), keep: min3, sort: (a, b) => b.d_delivered_28d - a.d_delivered_28d, note: 'Parcels delivered to lockers. Riders with 3+ lockers shifts.' },
-    success: { tab: 'Delivery success', label: 'Success', field: 'd_success_28d', show: (r) => fmtPct(r.d_success_28d), keep: (r) => min3(r) && r.d_success_28d != null, sort: (a, b) => b.d_success_28d - a.d_success_28d, note: 'Delivered ÷ taken out on lockers tours. Riders with 3+ lockers shifts.' },
-    collected: { tab: 'Collections', label: 'Collected', field: 'd_collected_28d', show: (r) => fmtInt(r.d_collected_28d), keep: (r) => min3(r) && r.d_collected_28d != null, sort: (a, b) => b.d_collected_28d - a.d_collected_28d, note: 'Parcels collected from lockers and brought back to the hub. Riders with 3+ lockers shifts.' },
+  OOH: { port: { tab: 'Points', label: 'Points', field: 'd_points_28d', show: (r) => fmtInt(r.d_points_28d), keep: min3, sort: (a, b) => b.d_points_28d - a.d_points_28d, get note() { return lockersNote(); } }, parcels: { tab: 'Parcels', label: 'Parcels', field: 'd_handled_28d', show: (r) => fmtInt(handled(r)), keep: min3, sort: (a, b) => handled(b) - handled(a), note: 'Parcels delivered into lockers and stores, plus parcels collected. Riders with 3+ lockers shifts.' }, collected: { tab: 'Collections', label: 'Collected', field: 'd_collected_28d', show: (r) => fmtInt(r.d_collected_28d), keep: (r) => min3(r) && r.d_collected_28d != null, sort: (a, b) => b.d_collected_28d - a.d_collected_28d, note: 'Parcels collected from lockers and brought back to the hub. Riders with 3+ lockers shifts.' },
     out: { tab: 'Out by 11:30', label: 'Shifts', field: 'd_departs_28d', show: (r) => String(r.d_departs_28d), keep: (r) => min3(r) && r.d_departs_28d > 0, sort: (a, b) => b.d_departs_28d - a.d_departs_28d || b.d_points_28d - a.d_points_28d, note: 'Lockers shifts where the rider left the hub before 11:30 (+20 points each).' },
     train: { tab: 'Trainers', label: 'All time', field: 'd_leads_all', show: (r) => String(r.d_leads_all ?? r.leads_all ?? 0), keep: (r) => (r.d_leads_all ?? 0) > 0, sort: (a, b) => (b.d_leads_all ?? 0) - (a.d_leads_all ?? 0) || b.d_points_28d - a.d_points_28d, note: 'Lockers training shifts since July, where the rider took a new rider out with them. Counts once you have 10+ PORT tours. Each one is still +15 points in the 28-day table.' },
     early: { tab: 'Early bird', label: 'Avg check-in', field: 'd_checkin_min_28d', show: (r) => hhmm(r.d_checkin_min_28d), keep: (r) => r.d_checkins_28d >= 2 && r.d_checkin_min_28d != null, sort: (a, b) => a.d_checkin_min_28d - b.d_checkin_min_28d, note: 'Average hub check-in on lockers shifts, riders with 2+ recorded check-ins.' },
@@ -767,7 +763,7 @@ function drawPodium() {
     const n = el('div', 'rl-name', r.rider); n.dataset.source = 'league'; n.dataset.field = 'rider'; n.dataset.where = w;
     const pf = onPort(r) ? (div === 'D2D' ? 'port_score' : 'port_pprh') : 'd_points_28d'; const pts = el('div', 'rl-pts'); const v = el('span', null, pf === 'd_points_28d' ? fmtInt(r.d_points_28d) : String(r[pf])); v.dataset.source = 'league'; v.dataset.field = pf; v.dataset.where = w; pts.append(v, document.createTextNode(pf === 'port_score' ? ' PORT score' : pf === 'port_pprh' ? ' parcels/hour' : ' points'));
     const q = div === 'D2D' ? (r.d_edw_28d != null ? ` · ${fmtPct(r.d_edw_28d)} EDW` : '') : (r.d_success_28d != null ? ` · ${fmtPct(r.d_success_28d)} delivered` : '');
-    c.append(el('div', 'rl-place', ['1st · Gold', '2nd · Silver', '3rd · Bronze'][i]), n, pts, el('div', 'sub', `${r.level} · ${fmtInt(r.d_delivered_28d)} parcels in ${r.d_shifts_28d} shifts${q}`));
+    c.append(el('div', 'rl-place', ['1st · Gold', '2nd · Silver', '3rd · Bronze'][i]), n, pts, el('div', 'sub', `${r.level} · ${fmtInt(div === 'OOH' ? handled(r) : r.d_delivered_28d)} parcels in ${r.d_shifts_28d} shifts${div === 'OOH' ? '' : q}`));
     return c;
   }));
 }
@@ -900,7 +896,7 @@ function tourCard(t, lvc) {
   const st = el('div', 'tc-stats');
   const add = (label, v) => { const s = el('span'); s.append(el('b', null, v), document.createTextNode(` ${label}`)); st.append(s); };
   add('failed', pct1(t.fail)); if (t.type === 'D2D') add('EDW', pct1(t.edw)); add('min/parcel', t.mpp == null ? '–' : (+t.mpp).toFixed(1));
-  if (t.type === 'OOH') add('parcels/shift', t.parcels == null ? '–' : String(t.parcels));
+  if (t.type === 'OOH') add('parcels/shift', t.parcels == null ? '–' : String(t.parcels)); if (t.type === 'OOH' && t.pace_par != null) add('parcels an hour is the usual pace', String(t.pace_par));
   const tags = el('div', 'rl-tags');
   if (+t.terrain > 0) tags.append(tipable(el('span', 'rl-tag terrain', `+${t.terrain} terrain`), `Terrain bonus +${t.terrain}: ${t.terrain_why}`));
   if (truthy(t.shifting)) tags.append(tipable(el('span', 'rl-tag', 'Shifting dungeon'), 'Overflow tour: the area changes from day to day'));
